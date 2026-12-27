@@ -1,0 +1,108 @@
+{
+  "document_type": "General Legal Agreement",
+  "risk_score": 28,
+  "risk_level": "low",
+  "word_count": 27,
+  "summary": "General Legal Agreement (LOW risk, 28/100). Parties identified: Alpha Corp, Beta LLC. Key monetary values: $1,200,000. Notable dates: 12/01/2021. Detected clauses: Notice Period, Termination.",
+  "entities": {
+    "parties": {
+      "list": [
+        "Alpha Corp",
+        "Beta LLC"
+      ],
+      "company": "Alpha Corp",
+      "candidate": null
+    },
+    "dates": [
+      "12/01/2021"
+    ],
+    "amounts": [
+      "$1,200,000"
+    ],
+    "termination_clause": [
+      "This Agreement may be terminated with 30 days written notice"
+    ],
+    "notice_periods": [
+      "30 days written notice"
+    ],
+    "governing_law": []
+  },
+  "clauses": [
+    {
+      "category": "termination",
+      "label": "Termination",
+      "severity": "medium",
+      "matched_keywords": [
+        "terminate",
+        "terminated"
+      ],
+      "text": "This Agreement may be terminated with 30 days written notice."
+    },
+    {
+      "category": "notice_period",
+      "label": "Notice Period",
+      "severity": "low",
+      "matched_keywords": [
+        "days written notice"
+      ],
+      "text": "This Agreement may be terminated with 30 days written notice."
+    }
+  ],
+  "risk_flags": [
+    {
+      "code": "MISSING_LIABILITY_CAP",
+      "title": "No Limitation of Liability Clause",
+      "severity": "medium",
+      "points": 10,
+      "detail": "Absence of a liability cap leaves damage exposure governed only by statutory defaults."
+    },
+    {
+      "code": "MISSING_GOVERNING_LAW",
+      "title": "Missing Governing Law / Venue",
+      "severity": "low",
+      "points": 8,
+      "detail": "No governing law or dispute-resolution jurisdiction was identified."
+    }
+  ],
+  "spans": [
+    {
+      "text": "12/01/2021",
+      "start": 26,
+      "end": 36,
+      "label": "DATE",
+      "source": "regex"
+    },
+    {
+      "text": "Alpha Corp",
+      "start": 45,
+      "end": 55,
+      "label": "PARTY",
+      "source": "regex"
+    },
+    {
+      "text": "Beta LLC",
+      "start": 60,
+      "end": 68,
+      "label": "PARTY",
+      "source": "regex"
+    },
+    {
+      "text": "$1,200,000",
+      "start": 97,
+      "end": 107,
+      "label": "AMOUNT",
+      "source": "regex"
+    },
+    {
+      "text": "This Agreement may be terminated with 30 days written notice.",
+      "start": 109,
+      "end": 170,
+      "label": "CLAUSE",
+      "source": "termination"
+    }
+  ],
+  "engine": {
+    "ner_model_loaded": false,
+    "hybrid_mode": "regex+risk"
+  }
+}
