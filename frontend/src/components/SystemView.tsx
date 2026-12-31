@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { Activity, CheckCircle2, Cpu, ExternalLink, FileCode2, ScanText, XCircle } from 'lucide-react';
+import { Activity, CheckCircle2, Cpu, ExternalLink, FileCode2, ScanText, Sparkles, XCircle } from 'lucide-react';
 import { api } from '../api';
 import type { HealthInfo } from '../types';
 
@@ -35,6 +35,12 @@ export function SystemView() {
     { method: 'POST', path: '/api/documents/analyze-text', desc: 'Analyze raw contract text with highlight spans' },
     { method: 'GET', path: '/api/documents', desc: 'Search, filter, and sort saved vault contracts' },
     { method: 'POST', path: '/api/documents/compare', desc: 'Side-by-side diff of entities, clauses & risk' },
+    { method: 'GET', path: '/api/documents/{id}/ai/insights', desc: 'Load cached Gemini summary & Q&A history' },
+    { method: 'POST', path: '/api/documents/{id}/ai/analyze', desc: 'On-demand Gemini summary & important clauses' },
+    { method: 'POST', path: '/api/documents/{id}/ai/explain-clause', desc: 'Plain-English explanation of a contract clause' },
+    { method: 'GET', path: '/api/documents/{id}/ai/risk-explanations', desc: 'Load cached Gemini risk breakdown explanations' },
+    { method: 'POST', path: '/api/documents/{id}/ai/explain-risks', desc: 'On-demand Gemini explanation of triggered risk flags' },
+    { method: 'POST', path: '/api/documents/{id}/ai/ask', desc: 'Contract-grounded Q&A with verified citations' },
     { method: 'GET', path: '/api/documents/{id}/export', desc: 'Download JSON, CSV, or Markdown report' },
     { method: 'GET', path: '/api/analytics/summary', desc: 'Portfolio KPIs, risk distribution & top clauses' },
     { method: 'POST', path: '/extract', desc: 'Backward-compatible form/file extraction endpoint' },
@@ -71,7 +77,7 @@ export function SystemView() {
         </div>
       )}
 
-      <div className="grid md:grid-cols-3 gap-4">
+      <div className="grid md:grid-cols-2 xl:grid-cols-4 gap-4">
         <div className="rounded-2xl border border-ivory-300 bg-white p-5 shadow-card space-y-3">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">
@@ -131,6 +137,31 @@ export function SystemView() {
           />
           <p className="text-xs text-ink-500 font-mono">
             labels: {(health?.nlp.model_labels ?? []).join(', ') || 'DATE, PARTY, TERMINATION'}
+          </p>
+        </div>
+
+        <div className="rounded-2xl border border-ivory-300 bg-white p-5 shadow-card space-y-3">
+          <div className="flex items-center justify-between">
+            <span className="text-xs font-semibold uppercase tracking-wider text-ink-500">
+              Gemini AI Engine
+            </span>
+            <Sparkles className="h-4 w-4 text-tealbrand-700" />
+          </div>
+          <p className="font-display text-2xl text-ink-900">
+            {health?.ai?.available ? 'Gemini Ready' : 'Not Configured'}
+          </p>
+          <StatusChip
+            ok={Boolean(health?.ai?.available)}
+            label={
+              health?.ai?.available
+                ? 'On-Demand Active'
+                : health?.ai?.configured
+                ? 'SDK Missing'
+                : 'API Key Unset'
+            }
+          />
+          <p className="text-xs text-ink-500 font-mono">
+            model: {health?.ai?.model ?? 'gemini-helium'} · store: false
           </p>
         </div>
       </div>

@@ -1,4 +1,10 @@
 import type {
+  AiClauseExplanation,
+  AiDocumentState,
+  AiInsights,
+  AiQaMessage,
+  AiRiskExplanations,
+  AiRiskExplanationsResponse,
   AnalyticsSummary,
   CompareResult,
   ContractDocument,
@@ -121,6 +127,52 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ document_a_id, document_b_id }),
     }),
+
+  getAiState: (docId: string) =>
+    request<AiDocumentState>(`/api/documents/${docId}/ai/insights`),
+
+  runAiAnalysis: (docId: string, force = false) =>
+    request<{ cached: boolean; insights: AiInsights }>(
+      `/api/documents/${docId}/ai/analyze${force ? '?force=true' : ''}`,
+      { method: 'POST' },
+    ),
+
+  explainClause: (docId: string, clauseText: string, clauseLabel = '') =>
+    request<{ explanation: AiClauseExplanation }>(
+      `/api/documents/${docId}/ai/explain-clause`,
+      {
+        method: 'POST',
+        body: JSON.stringify({ clause_text: clauseText, clause_label: clauseLabel }),
+      },
+    ),
+
+  askContractQuestion: (docId: string, question: string) =>
+    request<{
+      user_message: AiQaMessage;
+      assistant_message: AiQaMessage;
+      truncated: boolean;
+      disclaimer: string;
+    }>(`/api/documents/${docId}/ai/ask`, {
+      method: 'POST',
+      body: JSON.stringify({ question }),
+    }),
+
+  clearAiHistory: (docId: string) =>
+    request<{ cleared: boolean; deleted_messages: number }>(
+      `/api/documents/${docId}/ai/history`,
+      { method: 'DELETE' },
+    ),
+
+  getRiskExplanations: (docId: string) =>
+    request<AiRiskExplanationsResponse>(
+      `/api/documents/${docId}/ai/risk-explanations`,
+    ),
+
+  explainRisks: (docId: string, force = false) =>
+    request<{ cached: boolean; risk_explanations: AiRiskExplanations }>(
+      `/api/documents/${docId}/ai/explain-risks${force ? '?force=true' : ''}`,
+      { method: 'POST' },
+    ),
 
   downloadExport: async (id: string, title: string, format: 'json' | 'csv' | 'md') => {
     const token = getStoredToken();

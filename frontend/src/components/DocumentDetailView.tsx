@@ -1,18 +1,34 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
+  AlertTriangle,
   ArrowLeft,
   Calendar,
+  CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Coins,
   Download,
   FileText,
   Gavel,
+  Loader2,
+  RefreshCw,
   Save,
   ShieldAlert,
+  ShieldCheck,
+  Sparkles,
   Trash2,
   Users,
 } from 'lucide-react';
 import { api } from '../api';
-import type { ContractDocument, DocumentStatus } from '../types';
+import type {
+  AiClauseExplanation,
+  AiRiskExplanations,
+  AiRiskFlagExplanation,
+  AiStatus,
+  ContractDocument,
+  DocumentStatus,
+} from '../types';
+import { AiAssistantPanel } from './AiAssistantPanel';
 import { HighlightedContract } from './HighlightedContract';
 import { RiskBadge, RiskGauge, StatusBadge } from './RiskBadge';
 
@@ -33,7 +49,87 @@ export function DocumentDetailView({
   const [notes, setNotes] = useState(doc.notes);
   const [saving, setSaving] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState(false);
-  const [activeTab, setActiveTab] = useState<'overview' | 'clauses' | 'text'>('overview');
+  const [activeTab, setActiveTab] = useState<'overview' | 'clauses' | 'text' | 'ai'>('overview');
+  const [explanations, setExplanations] = useState<Record<number, AiClauseExplanation>>({});
+  const [explainingIdx, setExplainingIdx] = useState<number | null>(null);
+  const [riskAiStatus, setRiskAiStatus] = useState<AiStatus | null>(null);
+  const [riskExplanations, setRiskExplanations] = useState<AiRiskExplanations | null>(null);
+  const [loadingRiskCache, setLoadingRiskCache] = useState(false);
+  const [explainingRisks, setExplainingRisks] = useState(false);
+  const [riskError, setRiskError] = useState('');
+  const [collapsedFlags, setCollapsedFlags] = useState<Record<string, boolean>>({});
+
+  useEffect(() => {
+    setExplanations({});
+    setExplainingIdx(null);
+    setRiskExplanations(null);
+    setRiskAiStatus(null);
+    setRiskError('');
+    setCollapsedFlags({});
+
+    let active = true;
+    setLoadingRiskCache(true);
+    api
+      .getRiskExplanations(doc.id)
+      .then((res) => {
+        if (!active) return;
+        setRiskAiStatus(res.ai);
+        setRiskExplanations(res.risk_explanations);
+      })
+      .catch(() => {
+        // Silent cache-read failure keeps deterministic breakdown fully usable
+      })
+      .finally(() => {
+        if (active) setLoadingRiskCache(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [doc.id]);
+
+  const handleExplainRisks = async (force = false) => {
+    setExplainingRisks(true);
+    setRiskError('');
+    try {
+      const res = await api.explainRisks(doc.id, force);
+      setRiskExplanations(res.risk_explanations);
+      setCollapsedFlags({});
+      notify(
+        'success',
+        res.cached ? 'Loaded cached AI risk explanation.' : 'AI risk explanations generated.',
+      );
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Unable to generate AI risk explanations.';
+      setRiskError(msg);
+      notify('error', msg);
+    } finally {
+      setExplainingRisks(false);
+    }
+  };
+
+  const toggleFlagPanel = (code: string) => {
+    setCollapsedFlags((prev) => ({ ...prev, [code]: !prev[code] }));
+  };
+
+  const flagExplanationByCode: Record<string, AiRiskFlagExplanation> = {};
+  if (riskExplanations) {
+    for (const item of riskExplanations.flag_explanations) {
+      flagExplanationByCode[item.code] = item;
+    }
+  }
+
+  const handleExplainClause = async (idx: number, clauseText: string, clauseLabel: string) => {
+    setExplainingIdx(idx);
+    try {
+      const res = await api.explainClause(doc.id, clauseText, clauseLabel);
+      setExplanations((prev) => ({ ...prev, [idx]: res.explanation }));
+    } catch (err) {
+      notify('error', err instanceof Error ? err.message : 'Unable to explain clause.');
+    } finally {
+      setExplainingIdx(null);
+    }
+  };
 
   const handleSave = async () => {
     setSaving(true);
@@ -157,11 +253,12 @@ export function DocumentDetailView({
       </div>
 
       {/* Inner Tabs */}
-      <div className="flex gap-2 border-b border-ivory-300">
+      <div className="flex flex-wrap gap-2 border-b border-ivory-300">
         {[
           { id: 'overview', label: 'Entities & Risk Flags' },
           { id: 'clauses', label: `Clauses (${doc.clauses.length})` },
           { id: 'text', label: 'Annotated Document' },
+          { id: 'ai', label: 'AI Assistant' },
         ].map((tab) => (
           <button
             key={tab.id}
@@ -238,36 +335,184 @@ export function DocumentDetailView({
               ))}
             </div>
 
-            <div className="rounded-2xl border border-ivory-300 bg-white p-6 shadow-card">
-              <div className="flex items-center gap-2 mb-4">
-                <ShieldAlert className="h-5 w-5 text-red-700" />
-                <h3 className="font-display text-xl font-medium text-ink-900">
-                  Explainable Risk Breakdown
-                </h3>
+            <div className="rounded-2xl border border-ivory-300 bg-white p-6 shadow-card space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div className="flex items-center gap-2">
+                  <ShieldAlert className="h-5 w-5 text-red-700" />
+                  <h3 className="font-display text-xl font-medium text-ink-900">
+                    Explainable Risk Breakdown
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={
+                    explainingRisks ||
+                    loadingRiskCache ||
+                    (riskAiStatus !== null && !riskAiStatus.available)
+                  }
+                  onClick={() => handleExplainRisks(Boolean(riskExplanations))}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-tealbrand-700 px-3.5 py-2 text-xs font-semibold text-white hover:bg-tealbrand-800 disabled:opacity-60 transition"
+                >
+                  {explainingRisks ? (
+                    <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                  ) : riskExplanations ? (
+                    <RefreshCw className="h-3.5 w-3.5" />
+                  ) : (
+                    <Sparkles className="h-3.5 w-3.5" />
+                  )}
+                  {explainingRisks
+                    ? 'Explaining…'
+                    : riskExplanations
+                    ? 'Regenerate'
+                    : 'Explain Risks with Gemini'}
+                </button>
               </div>
+
+              {riskAiStatus && !riskAiStatus.available && (
+                <div className="flex items-start gap-2.5 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-xs text-amber-900">
+                  <AlertTriangle className="h-4 w-4 shrink-0 mt-0.5 text-amber-700" />
+                  <div>
+                    <p className="font-semibold">Gemini AI risk explanations are not enabled on the server.</p>
+                    <p className="mt-0.5 text-amber-800">
+                      {!riskAiStatus.sdk_available
+                        ? 'Install google-genai on the backend (pip install -r requirements.txt).'
+                        : 'Set GEMINI_API_KEY in the backend .env file and restart the server.'}
+                    </p>
+                  </div>
+                </div>
+              )}
+
+              {riskError && (
+                <div className="rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-xs text-red-800">
+                  {riskError}
+                </div>
+              )}
+
+              {riskExplanations && (
+                <div className="rounded-xl border border-tealbrand-700/20 bg-tealbrand-50/40 p-4 space-y-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-tealbrand-800">
+                        <Sparkles className="h-3.5 w-3.5" />
+                        Overall Risk Assessment
+                      </span>
+                      <span className="font-mono text-[10px] text-ink-500">
+                        {riskExplanations.model}
+                      </span>
+                      <span className="inline-flex items-center gap-1 font-mono text-[10px] text-ink-500">
+                        <ShieldCheck className="h-3 w-3 text-tealbrand-700" />
+                        store=false
+                      </span>
+                    </div>
+                    <span className="font-mono text-[10px] text-ink-400">
+                      {new Date(riskExplanations.generated_at).toLocaleString()}
+                    </span>
+                  </div>
+
+                  {riskExplanations.truncated && (
+                    <div className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+                      This contract exceeded the configured character limit and was truncated before AI analysis.
+                    </div>
+                  )}
+
+                  <p className="text-sm leading-relaxed text-ink-800">
+                    {riskExplanations.overall_assessment}
+                  </p>
+
+                  {riskExplanations.top_priorities.length > 0 && (
+                    <div>
+                      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink-600 mb-1.5">
+                        Top Review Priorities
+                      </p>
+                      <ol className="space-y-1 list-decimal list-inside text-xs text-ink-700">
+                        {riskExplanations.top_priorities.map((priority, idx) => (
+                          <li key={idx} className="leading-relaxed">
+                            {priority}
+                          </li>
+                        ))}
+                      </ol>
+                    </div>
+                  )}
+
+                  <p className="text-[11px] italic text-ink-500">{riskExplanations.disclaimer}</p>
+                </div>
+              )}
+
               {doc.risk_flags.length === 0 ? (
                 <p className="text-sm text-ink-500">
                   No major risk indicators triggered during review.
                 </p>
               ) : (
                 <div className="space-y-3">
-                  {doc.risk_flags.map((flag) => (
-                    <div
-                      key={flag.code}
-                      className="flex items-start justify-between gap-4 rounded-xl border border-ivory-300 bg-ivory-50/70 p-4"
-                    >
-                      <div>
-                        <div className="flex items-center gap-2 mb-1">
-                          <RiskBadge level={flag.severity} />
-                          <span className="text-sm font-semibold text-ink-900">{flag.title}</span>
+                  {doc.risk_flags.map((flag) => {
+                    const aiFlag = flagExplanationByCode[flag.code];
+                    const isCollapsed = Boolean(collapsedFlags[flag.code]);
+
+                    return (
+                      <div
+                        key={flag.code}
+                        className="rounded-xl border border-ivory-300 bg-ivory-50/70 p-4 space-y-3"
+                      >
+                        <div className="flex items-start justify-between gap-4">
+                          <div>
+                            <div className="flex items-center gap-2 mb-1">
+                              <RiskBadge level={flag.severity} />
+                              <span className="text-sm font-semibold text-ink-900">{flag.title}</span>
+                            </div>
+                            <p className="text-xs leading-relaxed text-ink-600">{flag.detail}</p>
+                          </div>
+                          <span className="shrink-0 font-mono text-xs font-semibold text-ink-700 bg-white border border-ivory-300 rounded-md px-2 py-1">
+                            +{flag.points} pts
+                          </span>
                         </div>
-                        <p className="text-xs leading-relaxed text-ink-600">{flag.detail}</p>
+
+                        {aiFlag && (
+                          <div className="rounded-lg border border-tealbrand-700/20 bg-white p-3 space-y-2">
+                            <button
+                              type="button"
+                              onClick={() => toggleFlagPanel(flag.code)}
+                              className="w-full flex items-center justify-between gap-2 text-left"
+                            >
+                              <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-tealbrand-800">
+                                <Sparkles className="h-3 w-3" />
+                                Gemini Explanation
+                              </span>
+                              {isCollapsed ? (
+                                <ChevronDown className="h-3.5 w-3.5 text-ink-400" />
+                              ) : (
+                                <ChevronUp className="h-3.5 w-3.5 text-ink-400" />
+                              )}
+                            </button>
+
+                            {!isCollapsed && (
+                              <div className="space-y-2 pt-1">
+                                <p className="text-xs leading-relaxed text-ink-800">
+                                  {aiFlag.plain_english}
+                                </p>
+                                <p className="text-xs text-ink-700">
+                                  <span className="font-semibold text-ink-900">Business impact:</span>{' '}
+                                  {aiFlag.business_impact}
+                                </p>
+                                {aiFlag.evidence_verified && aiFlag.evidence_excerpt && (
+                                  <blockquote className="rounded-md border-l-2 border-tealbrand-700 bg-ivory-50 px-3 py-2 text-xs italic text-ink-600 space-y-1">
+                                    <span className="inline-flex items-center gap-1 not-italic text-[10px] font-semibold uppercase tracking-wider text-tealbrand-800">
+                                      <CheckCircle2 className="h-3 w-3" />
+                                      Verified contract evidence
+                                    </span>
+                                    <p>&ldquo;{aiFlag.evidence_excerpt}&rdquo;</p>
+                                  </blockquote>
+                                )}
+                                <p className="text-xs text-ink-700">
+                                  <span className="font-semibold text-ink-900">Suggested action:</span>{' '}
+                                  {aiFlag.mitigation_suggestion}
+                                </p>
+                              </div>
+                            )}
+                          </div>
+                        )}
                       </div>
-                      <span className="shrink-0 font-mono text-xs font-semibold text-ink-700 bg-white border border-ivory-300 rounded-md px-2 py-1">
-                        +{flag.points} pts
-                      </span>
-                    </div>
-                  ))}
+                    );
+                  })}
                 </div>
               )}
             </div>
@@ -329,14 +574,29 @@ export function DocumentDetailView({
             doc.clauses.map((clause, idx) => (
               <div
                 key={idx}
-                className="rounded-2xl border border-ivory-300 bg-white p-5 shadow-card space-y-2"
+                className="rounded-2xl border border-ivory-300 bg-white p-5 shadow-card space-y-2.5"
               >
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="flex items-center gap-2">
                     <FileText className="h-4 w-4 text-tealbrand-700" />
                     <span className="font-semibold text-sm text-ink-900">{clause.label}</span>
                   </div>
-                  <RiskBadge level={clause.severity} />
+                  <div className="flex items-center gap-2">
+                    <button
+                      type="button"
+                      disabled={explainingIdx === idx}
+                      onClick={() => handleExplainClause(idx, clause.text, clause.label)}
+                      className="inline-flex items-center gap-1 rounded-lg border border-tealbrand-700/30 bg-tealbrand-50 px-2.5 py-1 text-[11px] font-semibold text-tealbrand-800 hover:bg-tealbrand-100/70 disabled:opacity-60 transition"
+                    >
+                      {explainingIdx === idx ? (
+                        <Loader2 className="h-3 w-3 animate-spin" />
+                      ) : (
+                        <Sparkles className="h-3 w-3" />
+                      )}
+                      {explanations[idx] ? 'Refresh Explanation' : 'Explain in Simple English'}
+                    </button>
+                    <RiskBadge level={clause.severity} />
+                  </div>
                 </div>
                 <p className="text-sm leading-relaxed text-ink-700">{clause.text}</p>
                 <div className="flex flex-wrap gap-1.5 pt-1">
@@ -349,6 +609,46 @@ export function DocumentDetailView({
                     </span>
                   ))}
                 </div>
+                {explanations[idx] && (
+                  <div className="mt-3 rounded-xl border border-tealbrand-700/20 bg-tealbrand-50/40 p-4 space-y-2">
+                    <p className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-tealbrand-800">
+                      <Sparkles className="h-3 w-3" />
+                      Plain-English Explanation ({explanations[idx].model})
+                    </p>
+                    <p className="text-sm leading-relaxed text-ink-800">
+                      {explanations[idx].plain_english}
+                    </p>
+                    <p className="text-xs text-ink-700">
+                      <span className="font-semibold">What it means for you:</span>{' '}
+                      {explanations[idx].what_it_means_for_you}
+                    </p>
+                    {explanations[idx].watch_outs.length > 0 && (
+                      <div className="pt-1">
+                        <p className="text-[11px] font-semibold text-ink-600 mb-1">Watch out for:</p>
+                        <ul className="space-y-1">
+                          {explanations[idx].watch_outs.map((w, wi) => (
+                            <li key={wi} className="text-xs text-ink-600 flex items-start gap-1.5">
+                              <span className="mt-1.5 h-1 w-1 rounded-full bg-amber-600 shrink-0" />
+                              <span>{w}</span>
+                            </li>
+                          ))}
+                        </ul>
+                      </div>
+                    )}
+                    {explanations[idx].key_terms_defined.length > 0 && (
+                      <div className="flex flex-wrap gap-1.5 pt-1">
+                        {explanations[idx].key_terms_defined.map((kt, ki) => (
+                          <span
+                            key={ki}
+                            className="rounded-md bg-white border border-ivory-300 px-2 py-1 text-[11px] text-ink-700"
+                          >
+                            <strong>{kt.term}:</strong> {kt.meaning}
+                          </span>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                )}
               </div>
             ))
           )}
@@ -357,6 +657,10 @@ export function DocumentDetailView({
 
       {activeTab === 'text' && (
         <HighlightedContract text={doc.raw_text || ''} spans={doc.spans || []} />
+      )}
+
+      {activeTab === 'ai' && (
+        <AiAssistantPanel documentId={doc.id} notify={notify} />
       )}
     </div>
   );

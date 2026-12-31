@@ -32,6 +32,15 @@ class CompareRequest(BaseModel):
     document_b_id: str = Field(..., min_length=1)
 
 
+class AiExplainClauseRequest(BaseModel):
+    clause_text: str = Field(..., min_length=10, max_length=8_000)
+    clause_label: str = Field(default="", max_length=120)
+
+
+class AiQuestionRequest(BaseModel):
+    question: str = Field(..., min_length=3, max_length=1_000)
+
+
 class UserResponse(BaseModel):
     id: str
     full_name: str

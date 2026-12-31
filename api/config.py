@@ -51,6 +51,15 @@ ALLOWED_EXTENSIONS = {".pdf", ".txt", ".md"}
 # Optional OCR executable override
 TESSERACT_CMD = os.getenv("TESSERACT_CMD", "").strip()
 
+# Google Gemini API configuration (strictly backend-only; never log or expose GEMINI_API_KEY)
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "").strip()
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-helium").strip() or "gemini-helium"
+GEMINI_MAX_CHARS = max(1_000, int(os.getenv("GEMINI_MAX_CHARS", "120000")))
+GEMINI_TIMEOUT_SECONDS = max(5, int(os.getenv("GEMINI_TIMEOUT_SECONDS", "60")))
+GEMINI_MAX_QUESTION_CHARS = 1_000
+GEMINI_MAX_CLAUSE_CHARS = 8_000
+GEMINI_MAX_HISTORY_MESSAGES = 8
+
 # Model directory
 MODEL_PATH = BASE_DIR / "models" / "legal_ner_model"
 SAMPLES_DIR = BASE_DIR / "samples"

@@ -91,6 +91,53 @@ def init_db(db_path: Optional[Path] = None) -> None:
                 created_at TEXT NOT NULL,
                 FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE SET NULL
             );
+
+            CREATE TABLE IF NOT EXISTS document_ai_insights (
+                document_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                model TEXT NOT NULL,
+                executive_summary TEXT NOT NULL,
+                key_points_json TEXT NOT NULL,
+                parties_obligations_json TEXT NOT NULL,
+                important_clauses_json TEXT NOT NULL,
+                suggested_questions_json TEXT NOT NULL,
+                truncated INTEGER NOT NULL DEFAULT 0,
+                disclaimer TEXT NOT NULL,
+                generated_at TEXT NOT NULL,
+                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE TABLE IF NOT EXISTS document_qa_messages (
+                id TEXT PRIMARY KEY,
+                document_id TEXT NOT NULL,
+                user_id TEXT NOT NULL,
+                role TEXT NOT NULL,
+                content TEXT NOT NULL,
+                found_in_contract INTEGER,
+                citations_json TEXT NOT NULL DEFAULT '[]',
+                model TEXT DEFAULT '',
+                created_at TEXT NOT NULL,
+                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
+
+            CREATE INDEX IF NOT EXISTS idx_qa_messages_doc_created
+                ON document_qa_messages(document_id, user_id, created_at ASC);
+
+            CREATE TABLE IF NOT EXISTS document_risk_explanations (
+                document_id TEXT PRIMARY KEY,
+                user_id TEXT NOT NULL,
+                model TEXT NOT NULL,
+                overall_assessment TEXT NOT NULL,
+                top_priorities_json TEXT NOT NULL,
+                flag_explanations_json TEXT NOT NULL,
+                truncated INTEGER NOT NULL DEFAULT 0,
+                disclaimer TEXT NOT NULL,
+                generated_at TEXT NOT NULL,
+                FOREIGN KEY (document_id) REFERENCES documents(id) ON DELETE CASCADE,
+                FOREIGN KEY (user_id) REFERENCES users(id) ON DELETE CASCADE
+            );
             """
         )
 
@@ -214,3 +261,229 @@ def list_documents_for_user(
         params,
     ).fetchall()
     return [row_to_document(r, include_text=False) for r in rows]
+
+
+def _row_to_ai_insights(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "document_id": row["document_id"],
+        "model": row["model"],
+        "executive_summary": row["executive_summary"],
+        "key_points": json.loads(row["key_points_json"]),
+        "parties_and_obligations": json.loads(row["parties_obligations_json"]),
+        "important_clauses": json.loads(row["important_clauses_json"]),
+        "suggested_questions": json.loads(row["suggested_questions_json"]),
+        "truncated": bool(row["truncated"]),
+        "disclaimer": row["disclaimer"],
+        "generated_at": row["generated_at"],
+    }
+
+
+def get_ai_insights(conn: sqlite3.Connection, document_id: str, user_id: str) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        """
+        SELECT * FROM document_ai_insights
+        WHERE document_id = ? AND user_id = ?
+        """,
+        (document_id, user_id),
+    ).fetchone()
+    return _row_to_ai_insights(row) if row else None
+
+
+def upsert_ai_insights(
+    conn: sqlite3.Connection,
+    document_id: str,
+    user_id: str,
+    insights: Dict[str, Any],
+) -> Dict[str, Any]:
+    generated_at = utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO document_ai_insights (
+            document_id, user_id, model, executive_summary, key_points_json,
+            parties_obligations_json, important_clauses_json, suggested_questions_json,
+            truncated, disclaimer, generated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(document_id) DO UPDATE SET
+            user_id = excluded.user_id,
+            model = excluded.model,
+            executive_summary = excluded.executive_summary,
+            key_points_json = excluded.key_points_json,
+            parties_obligations_json = excluded.parties_obligations_json,
+            important_clauses_json = excluded.important_clauses_json,
+            suggested_questions_json = excluded.suggested_questions_json,
+            truncated = excluded.truncated,
+            disclaimer = excluded.disclaimer,
+            generated_at = excluded.generated_at
+        """,
+        (
+            document_id,
+            user_id,
+            insights["model"],
+            insights["executive_summary"],
+            json.dumps(insights.get("key_points", [])),
+            json.dumps(insights.get("parties_and_obligations", [])),
+            json.dumps(insights.get("important_clauses", [])),
+            json.dumps(insights.get("suggested_questions", [])),
+            1 if insights.get("truncated") else 0,
+            insights["disclaimer"],
+            generated_at,
+        ),
+    )
+    row = conn.execute(
+        "SELECT * FROM document_ai_insights WHERE document_id = ? AND user_id = ?",
+        (document_id, user_id),
+    ).fetchone()
+    return _row_to_ai_insights(row)
+
+
+def _row_to_qa_message(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "id": row["id"],
+        "document_id": row["document_id"],
+        "role": row["role"],
+        "content": row["content"],
+        "found_in_contract": None if row["found_in_contract"] is None else bool(row["found_in_contract"]),
+        "citations": json.loads(row["citations_json"]),
+        "model": row["model"] or "",
+        "created_at": row["created_at"],
+    }
+
+
+def list_qa_messages(
+    conn: sqlite3.Connection,
+    document_id: str,
+    user_id: str,
+    limit: int = 50,
+) -> List[Dict[str, Any]]:
+    rows = conn.execute(
+        """
+        SELECT * FROM (
+            SELECT *, rowid AS _rid FROM document_qa_messages
+            WHERE document_id = ? AND user_id = ?
+            ORDER BY created_at DESC, _rid DESC
+            LIMIT ?
+        )
+        ORDER BY created_at ASC, _rid ASC
+        """,
+        (document_id, user_id, max(1, min(limit, 200))),
+    ).fetchall()
+    return [_row_to_qa_message(r) for r in rows]
+
+
+def insert_qa_message(
+    conn: sqlite3.Connection,
+    document_id: str,
+    user_id: str,
+    role: str,
+    content: str,
+    found_in_contract: Optional[bool] = None,
+    citations: Optional[List[str]] = None,
+    model: str = "",
+) -> Dict[str, Any]:
+    msg_id = str(uuid.uuid4())
+    created_at = utc_now_iso()
+    found_val = None if found_in_contract is None else (1 if found_in_contract else 0)
+    conn.execute(
+        """
+        INSERT INTO document_qa_messages (
+            id, document_id, user_id, role, content, found_in_contract,
+            citations_json, model, created_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            msg_id,
+            document_id,
+            user_id,
+            role,
+            content,
+            found_val,
+            json.dumps(citations or []),
+            model,
+            created_at,
+        ),
+    )
+    row = conn.execute("SELECT * FROM document_qa_messages WHERE id = ?", (msg_id,)).fetchone()
+    return _row_to_qa_message(row)
+
+
+def clear_qa_messages(conn: sqlite3.Connection, document_id: str, user_id: str) -> int:
+    cursor = conn.execute(
+        "DELETE FROM document_qa_messages WHERE document_id = ? AND user_id = ?",
+        (document_id, user_id),
+    )
+    return cursor.rowcount
+
+
+def _row_to_risk_explanations(row: sqlite3.Row) -> Dict[str, Any]:
+    return {
+        "document_id": row["document_id"],
+        "model": row["model"],
+        "overall_assessment": row["overall_assessment"],
+        "top_priorities": json.loads(row["top_priorities_json"]),
+        "flag_explanations": json.loads(row["flag_explanations_json"]),
+        "truncated": bool(row["truncated"]),
+        "disclaimer": row["disclaimer"],
+        "generated_at": row["generated_at"],
+    }
+
+
+def get_risk_explanations(
+    conn: sqlite3.Connection,
+    document_id: str,
+    user_id: str,
+) -> Optional[Dict[str, Any]]:
+    row = conn.execute(
+        """
+        SELECT * FROM document_risk_explanations
+        WHERE document_id = ? AND user_id = ?
+        """,
+        (document_id, user_id),
+    ).fetchone()
+    return _row_to_risk_explanations(row) if row else None
+
+
+def upsert_risk_explanations(
+    conn: sqlite3.Connection,
+    document_id: str,
+    user_id: str,
+    explanations: Dict[str, Any],
+) -> Dict[str, Any]:
+    generated_at = utc_now_iso()
+    conn.execute(
+        """
+        INSERT INTO document_risk_explanations (
+            document_id, user_id, model, overall_assessment, top_priorities_json,
+            flag_explanations_json, truncated, disclaimer, generated_at
+        )
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+        ON CONFLICT(document_id) DO UPDATE SET
+            model = excluded.model,
+            overall_assessment = excluded.overall_assessment,
+            top_priorities_json = excluded.top_priorities_json,
+            flag_explanations_json = excluded.flag_explanations_json,
+            truncated = excluded.truncated,
+            disclaimer = excluded.disclaimer,
+            generated_at = excluded.generated_at
+        WHERE document_risk_explanations.user_id = excluded.user_id
+        """,
+        (
+            document_id,
+            user_id,
+            explanations["model"],
+            explanations["overall_assessment"],
+            json.dumps(explanations.get("top_priorities", [])),
+            json.dumps(explanations.get("flag_explanations", [])),
+            1 if explanations.get("truncated") else 0,
+            explanations["disclaimer"],
+            generated_at,
+        ),
+    )
+    row = conn.execute(
+        "SELECT * FROM document_risk_explanations WHERE document_id = ? AND user_id = ?",
+        (document_id, user_id),
+    ).fetchone()
+    if row is None:
+        raise PermissionError("Document risk explanations belong to a different user.")
+    return _row_to_risk_explanations(row)

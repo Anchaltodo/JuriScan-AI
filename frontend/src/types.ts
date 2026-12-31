@@ -143,4 +143,94 @@ export interface HealthInfo {
     required_spacy_version: string | null;
     load_error: string | null;
   };
+  ai?: AiStatus;
+}
+
+export interface AiStatus {
+  configured: boolean;
+  sdk_available: boolean;
+  available: boolean;
+  model: string;
+  store_enabled: boolean;
+  max_chars: number;
+  timeout_seconds: number;
+}
+
+export interface AiPartyObligation {
+  party: string;
+  obligations: string;
+}
+
+export interface AiImportantClause {
+  title: string;
+  category: string;
+  importance: RiskLevel;
+  excerpt: string;
+  quote_verified: boolean;
+  plain_english: string;
+  why_it_matters: string;
+}
+
+export interface AiInsights {
+  document_id: string;
+  model: string;
+  executive_summary: string;
+  key_points: string[];
+  parties_and_obligations: AiPartyObligation[];
+  important_clauses: AiImportantClause[];
+  suggested_questions: string[];
+  truncated: boolean;
+  disclaimer: string;
+  generated_at: string;
+}
+
+export interface AiClauseExplanation {
+  plain_english: string;
+  what_it_means_for_you: string;
+  watch_outs: string[];
+  key_terms_defined: Array<{ term: string; meaning: string }>;
+  model: string;
+  disclaimer: string;
+}
+
+export interface AiQaMessage {
+  id: string;
+  document_id: string;
+  role: 'user' | 'assistant';
+  content: string;
+  found_in_contract: boolean | null;
+  citations: string[];
+  model: string;
+  created_at: string;
+}
+
+export interface AiDocumentState {
+  ai: AiStatus;
+  insights: AiInsights | null;
+  messages: AiQaMessage[];
+}
+
+export interface AiRiskFlagExplanation {
+  code: string;
+  plain_english: string;
+  business_impact: string;
+  evidence_excerpt: string;
+  evidence_verified: boolean;
+  mitigation_suggestion: string;
+}
+
+export interface AiRiskExplanations {
+  document_id: string;
+  model: string;
+  overall_assessment: string;
+  top_priorities: string[];
+  flag_explanations: AiRiskFlagExplanation[];
+  truncated: boolean;
+  disclaimer: string;
+  generated_at: string;
+}
+
+export interface AiRiskExplanationsResponse {
+  ai: AiStatus;
+  risk_explanations: AiRiskExplanations | null;
 }

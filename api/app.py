@@ -7,6 +7,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 
+from api.ai_routes import router as ai_router
 from api.analytics_routes import router as analytics_router
 from api.auth_routes import router as auth_router
 from api.config import (
@@ -20,6 +21,7 @@ from api.config import (
 )
 from api.database import init_db
 from api.document_routes import router as document_router
+from api.gemini_service import get_gemini_status
 from api.services import get_model_metadata, get_ner_model, read_uploaded_contract
 from ner.postprocess import analyze_contract_text
 from ocr.ocr_pipeline import get_ocr_capabilities
@@ -65,6 +67,7 @@ async def global_exception_handler(_request: Request, exc: Exception):
 
 app.include_router(auth_router)
 app.include_router(document_router)
+app.include_router(ai_router)
 app.include_router(analytics_router)
 
 
@@ -78,6 +81,7 @@ def health_check():
         "max_upload_mb": MAX_UPLOAD_MB,
         "ocr": get_ocr_capabilities(TESSERACT_CMD),
         "nlp": get_model_metadata(),
+        "ai": get_gemini_status(),
     }
 
 

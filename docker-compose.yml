@@ -9,6 +9,10 @@ services:
       - JWT_SECRET_KEY=${JWT_SECRET_KEY:-change-this-secret-in-production}
       - DATABASE_PATH=/app/storage/vericlause.db
       - CORS_ORIGINS=http://localhost:8000,http://127.0.0.1:8000
+      - GEMINI_API_KEY=${GEMINI_API_KEY:-}
+      - GEMINI_MODEL=${GEMINI_MODEL:-gemini-helium}
+      - GEMINI_MAX_CHARS=${GEMINI_MAX_CHARS:-120000}
+      - GEMINI_TIMEOUT_SECONDS=${GEMINI_TIMEOUT_SECONDS:-60}
     volumes:
       - vericlause_data:/app/storage
     restart: unless-stopped
